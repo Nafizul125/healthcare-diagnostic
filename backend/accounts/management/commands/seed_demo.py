@@ -1,10 +1,12 @@
 import os
-from datetime import date
+from datetime import date, time, timedelta
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.utils import timezone
 
 from accounts.models import Branch, Role, User
+from appointments.models import Doctor, Session
 from patients.models import Patient
 
 STAFF = [
@@ -47,4 +49,13 @@ class Command(BaseCommand):
                 "date_of_birth": date(1995, 3, 12), "gender": "M", "registered_branch": main,
             },
         )
+        doctor, _ = Doctor.objects.get_or_create(
+            user=User.objects.get(username="doctor"),
+            defaults={"specialization": "Internal Medicine", "consultation_fee": 800},
+        )
+        for offset in range(7):
+            Session.objects.get_or_create(
+                doctor=doctor, date=timezone.localdate() + timedelta(days=offset), start_time=time(9),
+                defaults={"branch": main, "end_time": time(23), "slot_minutes": 15},
+            )
         self.stdout.write(self.style.SUCCESS("Demo data is ready."))
