@@ -54,7 +54,7 @@ class Command(BaseCommand):
             user=User.objects.get(username="doctor"),
             defaults={"specialization": "Internal Medicine", "consultation_fee": 800},
         )
-        for offset in range(7):
+        for offset in range(45):
             Session.objects.get_or_create(
                 doctor=doctor, date=timezone.localdate() + timedelta(days=offset), start_time=time(9),
                 defaults={"branch": main, "end_time": time(23), "slot_minutes": 15},
