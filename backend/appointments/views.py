@@ -85,14 +85,15 @@ class SessionViewSet(
         body = CallNextSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         services.call_next(
-            session_id=session.pk, expected_current_id=body.validated_data["current_appointment_id"]
+            session_id=session.pk, expected_current_id=body.validated_data["current_appointment_id"],
+            user=request.user,
         )
         return Response(queue.snapshot(session, request.user))
 
     @extend_schema(request=None)
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
-        count = services.cancel_session(session_id=self._managed_session().pk)
+        count = services.cancel_session(session_id=self._managed_session().pk, user=request.user)
         return Response({"notified_patients": count})
 
     @extend_schema(request=DelaySerializer)
@@ -101,7 +102,7 @@ class SessionViewSet(
         session = self._managed_session()
         body = DelaySerializer(data=request.data)
         body.is_valid(raise_exception=True)
-        count = services.set_delay(session_id=session.pk, minutes=body.validated_data["minutes"])
+        count = services.set_delay(session_id=session.pk, minutes=body.validated_data["minutes"], user=request.user)
         return Response({"notified_patients": count})
 
 
@@ -145,7 +146,7 @@ class AppointmentViewSet(
 
     def _move(self, new_status):
         appointment = self.get_object()
-        services.change_status(appointment=appointment, new_status=new_status)
+        services.change_status(appointment=appointment, new_status=new_status, user=self.request.user)
         appointment.refresh_from_db()
         return Response(self.get_serializer(appointment).data)
 

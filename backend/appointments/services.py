@@ -6,6 +6,8 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
 
+from audit.services import record
+
 from .models import Appointment, Notification, Session
 
 Status = Appointment.Status
@@ -52,16 +54,18 @@ def book(*, session_id, patient, slot_time, user):
         raise Conflict("This patient already has an appointment in this session.")
     try:
         with transaction.atomic():
-            return Appointment.objects.create(
+            appointment = Appointment.objects.create(
                 session=session, patient=patient, slot_time=slot_time,
                 serial=slots.index(slot_time) + 1, booked_by=user,
             )
+            record(user, "appointment.book", appointment)
+            return appointment
     except IntegrityError as error:
         raise Conflict("This slot has just been taken. Choose another one.") from error
 
 
 @transaction.atomic
-def change_status(*, appointment, new_status):
+def change_status(*, appointment, new_status, user):
     session = _lock_session(appointment.session_id)
     current = Appointment.objects.select_for_update().get(pk=appointment.pk)
     if current.status == new_status:
@@ -70,13 +74,15 @@ def change_status(*, appointment, new_status):
         raise Conflict(f"Cannot change from {current.status} to {new_status}.")
     if new_status in (Status.CHECKED_IN, Status.NO_SHOW):
         _require_today(session)
+    changes = {"status": [current.status, new_status]}
     current.status = new_status
     current.save(update_fields=["status", "updated_at"])
+    record(user, "appointment.status", current, changes)
     return current
 
 
 @transaction.atomic
-def call_next(*, session_id, expected_current_id):
+def call_next(*, session_id, expected_current_id, user):
     """Finish the current consultation and call the lowest checked-in serial.
 
     The caller says who it believes is inside, so a double click or two staff
@@ -94,6 +100,7 @@ def call_next(*, session_id, expected_current_id):
     if following:
         following.status = Status.IN_CONSULTATION
         following.save(update_fields=["status", "updated_at"])
+    record(user, "session.call_next", session, {"called_serial": following.serial if following else None})
     return following
 
 
@@ -104,7 +111,7 @@ def _notify(appointments, message):
 
 
 @transaction.atomic
-def cancel_session(*, session_id):
+def cancel_session(*, session_id, user):
     """Cancel the sitting, its open appointments and tell patients: all or nothing."""
     session = _lock_session(session_id)
     affected = list(session.appointments.filter(status__in=ACTIVE))
@@ -112,16 +119,19 @@ def cancel_session(*, session_id):
     session.appointments.filter(status__in=ACTIVE).update(status=Status.CANCELLED, updated_at=timezone.now())
     session.status = Session.Status.CANCELLED
     session.save(update_fields=["status"])
+    record(user, "session.cancel", session, {"cancelled_appointments": [a.pk for a in affected]})
     return len(affected)
 
 
 @transaction.atomic
-def set_delay(*, session_id, minutes):
+def set_delay(*, session_id, minutes, user):
     session = _lock_session(session_id)
     if session.delay_minutes == minutes:
         return 0
+    changes = {"delay_minutes": [session.delay_minutes, minutes]}
     session.delay_minutes = minutes
     session.save(update_fields=["delay_minutes"])
+    record(user, "session.delay", session, changes)
     affected = list(session.appointments.filter(status__in=ACTIVE))
     _notify(affected, f"{session.doctor} is running {minutes} minutes late on {session.date}.")
     return len(affected)

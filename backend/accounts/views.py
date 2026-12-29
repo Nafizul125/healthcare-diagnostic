@@ -4,10 +4,11 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .models import Branch
 from .serializers import BranchSerializer, MeSerializer
+from .throttles import UsernameRateThrottle
 
 
 class LoginView(TokenObtainPairView):
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ScopedRateThrottle, UsernameRateThrottle]
     throttle_scope = "login"
 
 
