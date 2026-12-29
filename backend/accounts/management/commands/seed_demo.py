@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from accounts.models import Branch, Role, User
 from appointments.models import Doctor, Session
+from lab.models import TestType
 from patients.models import Patient
 
 STAFF = [
@@ -58,4 +59,11 @@ class Command(BaseCommand):
                 doctor=doctor, date=timezone.localdate() + timedelta(days=offset), start_time=time(9),
                 defaults={"branch": main, "end_time": time(23), "slot_minutes": 15},
             )
+        for name, sample, price in [
+            ("Complete Blood Count", "Blood", 400),
+            ("Fasting Blood Sugar", "Blood", 200),
+            ("Lipid Profile", "Blood", 900),
+            ("Urine Routine", "Urine", 250),
+        ]:
+            TestType.objects.get_or_create(name=name, defaults={"sample_type": sample, "price": price})
         self.stdout.write(self.style.SUCCESS("Demo data is ready."))
